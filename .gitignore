@@ -20,3 +20,12 @@ __pycache__/
 # OS artifacts
 .DS_Store
 Thumbs.db
+
+# Secret keys and firmware must never be committed (the public key may)
+*.pem
+*.key
+*.p12
+*.pfx
+!tools/ota_signing_pubkey.pem
+*.bin
+*.ota

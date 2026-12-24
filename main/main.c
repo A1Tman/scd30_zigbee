@@ -13,13 +13,15 @@
 #include "i2c_handler.h"
 #include "zigbee_handler.h"
 #include "scd30_driver.h"
+#include "zigbee_ota.h"
 #include "troubleshooting.h"
 #include <inttypes.h> // Include for PRIu32 macros
 
 static const char *TAG = "MAIN";
 
 // Constants for timeouts and task configuration
-#define ZIGBEE_TASK_STACK_SIZE       4096
+#define ZIGBEE_TASK_STACK_SIZE       8192    // Also verifies the signature of firmware updates
+#define OTA_ROLLBACK_TIMEOUT_S       600     // Longer than the startup connection attempts below
 #define ZIGBEE_CONNECTION_TIMEOUT_MS 120000  // 2 minutes
 #define CONNECTION_CHECK_INTERVAL_MS 2000    // Check connection every 2 seconds
 #define ZIGBEE_FAST_REJOIN_DELAY_MS  4000    // Wait before forcing a saved-channel rejoin
@@ -235,6 +237,9 @@ void app_main(void)
     ESP_LOGI(TAG, "Initializing NVS...");
     ESP_ERROR_CHECK(init_nvs());
     ESP_LOGI(TAG, "NVS initialized successfully");
+
+    // First start after an update: go back to the previous firmware unless this one works
+    zigbee_ota_start_rollback_guard(OTA_ROLLBACK_TIMEOUT_S);
 
     // Register connection callback before initializing Zigbee
     zigbee_handler_set_connection_callback(zigbee_connection_callback);

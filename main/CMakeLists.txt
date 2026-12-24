@@ -5,6 +5,8 @@ idf_component_register(
         "components/scd30_driver/scd30_driver.c"
         "components/zigbee_handler/zigbee_handler.c"
         "components/troubleshooting/troubleshooting.c"
+        "components/zigbee_ota/ota_element_parser.c"
+        "components/zigbee_ota/zigbee_ota.c"
     INCLUDE_DIRS 
         "."
         "components"
@@ -12,11 +14,15 @@ idf_component_register(
         "components/scd30_driver"
         "components/zigbee_handler"
         "components/troubleshooting"
+        "components/zigbee_ota"
         "components/common"
         "${CMAKE_SOURCE_DIR}/managed_components/espressif__esp-zboss-lib/include"
         "${CMAKE_SOURCE_DIR}/managed_components/espressif__esp-zigbee-lib/include"
     REQUIRES 
+        app_update
         driver 
+        esp_app_format
+        esp_partition
         nvs_flash
         esp_timer 
         espressif__esp-zboss-lib

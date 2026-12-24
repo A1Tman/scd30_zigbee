@@ -14,6 +14,7 @@
 #include "app_defs.h"
 #include "i2c_handler.h"
 #include "scd30_driver.h"
+#include "zigbee_ota.h"
 #include "string.h"
 #include "esp_timer.h"
 #include <math.h>
@@ -216,6 +217,9 @@ void esp_zb_task(void *pvParameters)
     esp_zb_cluster_list_add_temperature_meas_cluster(esp_zb_cluster_list, esp_zb_temp_cluster, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
     esp_zb_cluster_list_add_humidity_meas_cluster(esp_zb_cluster_list, esp_zb_humidity_cluster, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
     esp_zb_cluster_list_add_custom_cluster(esp_zb_cluster_list, esp_zb_co2_ctrl_cluster, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
+    if (zigbee_ota_add_cluster(esp_zb_cluster_list) != ESP_OK) {
+        ESP_LOGE(TAG, "Zigbee firmware updates are unavailable");  // The sensor itself still works
+    }
 
     /* Create endpoint list */
     esp_zb_ep_list_t *esp_zb_ep_list = esp_zb_ep_list_create();
@@ -416,6 +420,8 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
             // Reporting configuration disabled - let coordinator poll instead
             ESP_LOGI(TAG, "Attribute reporting disabled - coordinator will poll for updates");
+
+            zigbee_ota_start_queries();
         } else {
             // Clear connected state so the retry callback and main loop can act on it
             is_connected = false;
@@ -500,6 +506,12 @@ esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t callback_id, const 
     switch (callback_id) {
     case ESP_ZB_CORE_SET_ATTR_VALUE_CB_ID:
         ret = zb_attribute_handler((esp_zb_zcl_set_attr_value_message_t *)message);
+        break;
+    case ESP_ZB_CORE_OTA_UPGRADE_VALUE_CB_ID:
+        ret = zigbee_ota_handle_upgrade((const esp_zb_zcl_ota_upgrade_value_message_t *)message);
+        break;
+    case ESP_ZB_CORE_OTA_UPGRADE_QUERY_IMAGE_RESP_CB_ID:
+        ret = zigbee_ota_handle_query_response((const esp_zb_zcl_ota_upgrade_query_image_resp_message_t *)message);
         break;
     default:
         ESP_LOGD(TAG, "Ignoring unhandled Zigbee action callback (0x%x)", callback_id);
@@ -998,6 +1010,11 @@ esp_err_t zigbee_handler_update_measurements(float co2_ppm, float temperature, f
         ESP_ZB_ZCL_ATTR_REL_HUMIDITY_MEASUREMENT_VALUE_ID);
 
     esp_zb_lock_release();
+
+    // Joined and measuring: this is what confirms new firmware after an update
+    if (is_connected) {
+        zigbee_ota_report_healthy();
+    }
 
     return ESP_OK;
 }

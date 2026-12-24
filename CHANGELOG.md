@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.0 - 2026-12-24
+
+- Added firmware updates over Zigbee: the device is now an OTA upgrade client, and new versions can be installed from Home Assistant (ZHA).
+- Updates must be signed with the same RSA-3072 key as the running firmware. The signature is checked before the coordinator is told that the download succeeded, so a refused image shows up as a failed update.
+- Enabled rollback: after an update, the previous firmware is restored unless the new one joins the network and publishes measurements within 10 minutes.
+- Changed the flash layout to two firmware slots. `nvs`, `zb_storage`, and `zb_fct` keep their offsets, so pairing and sensor settings survive the USB flash from v1.0.x as long as the flash is not erased.
+- Moved the ZHA quirk to `homeassistant/custom_co2_sensor.py` and extended it to match firmware with and without the update cluster. The old quirk does not match v1.1.0.
+- Added `tools/make_ota.py`, which packages a signed build as a Zigbee update with an index for ZHA.
+- Increased the Zigbee task stack from 4 KB to 8 KB for signature verification.
+- Updated `esp-zigbee-lib` (1.6.8) and `esp-zboss-lib` (1.6.4) to 1.6.9, which fixes a wrong timeout in the OTA upgrade client.
+
 ## v1.0.20 - 2026-06-11
 
 - Fixed a Zigbee forced-recalibration write triggering the FRC command twice: the attribute handler now only validates, and the sensor task's attribute sync applies the FRC exactly once before clearing the attribute back to `0`.

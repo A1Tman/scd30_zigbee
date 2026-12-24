@@ -1,5 +1,5 @@
 dependencies:
   espressif/esp-zboss-lib: 
-    version: "^1.6.4"
+    version: "^1.6.9"
   espressif/esp-zigbee-lib: 
-    version: "^1.6.4"
+    version: "^1.6.9"

@@ -18,6 +18,7 @@ An ESP32-based CO₂, temperature, and humidity sensor that integrates with Zigb
 - [Features](#features)
 - [Software Dependencies](#software-dependencies)
 - [Building and Flashing](#building-and-flashing)
+- [Firmware Updates over Zigbee](#firmware-updates-over-zigbee)
 - [Zigbee Configuration](#zigbee-configuration)
 - [Sensor Configuration](#sensor-configuration)
 - [Project Structure](#project-structure)
@@ -69,6 +70,11 @@ For complete ESP32-C6 GPIO information, see the [official documentation](https:/
   - Hold-to-rejoin Zigbee recovery
   - Super-long-hold outdoor recalibration shortcut
 
+- **Firmware Updates over Zigbee**
+  - Install new versions from Home Assistant, no USB cable needed
+  - Only accepts images signed with your own key
+  - Returns to the previous version by itself if the new one does not work
+
 - **Reliability Features**
   - Automatic device reset on persistent errors
   - I2C bus recovery mechanisms
@@ -105,17 +111,67 @@ For complete ESP32-C6 GPIO information, see the [official documentation](https:/
    - Configure any necessary GPIO pins
    - Set up any additional project configurations
 
-3. Build and flash the project:
+3. Create your own signing key, once. The build signs the firmware with it, and the device only accepts updates signed with the same key:
    ```bash
-   # One-step build, erase, and flash
-   idf.py build erase-flash flash --port COM[X]
-   
-   # Or separately:
+   python -m espsecure generate_signing_key --version 2 --scheme rsa3072 path/to/scd30_ota_signing_key.pem
+   python -m espsecure extract_public_key --version 2 --keyfile path/to/scd30_ota_signing_key.pem tools/ota_signing_pubkey.pem
+   ```
+   Set the path in `menuconfig` under *Security features > Secure boot private signing key*. A relative path starts at the project folder.
+
+   Keep the private key out of the repository and back it up. Without it, the next update needs a USB cable. This does not enable Secure Boot and does not burn any eFuses.
+
+4. Build and flash the project:
+   ```bash
    idf.py build
    idf.py -p COM[X] flash
    ```
 
 Replace `COM[X]` with your actual port (e.g., `COM3` on Windows, `/dev/ttyUSB0` on Linux).
+
+Do not use `erase-flash` on a device that is already in use: it deletes the Zigbee pairing and the sensor settings.
+
+## Firmware Updates over Zigbee
+
+Version 1.1.0 and later can be updated from Home Assistant (ZHA).
+
+### Upgrading from 1.0.x
+
+The first step to 1.1.0 needs a USB cable, because the flash layout changes to make room for two firmware versions:
+
+1. Replace the quirk in Home Assistant with [`homeassistant/custom_co2_sensor.py`](homeassistant/custom_co2_sensor.py) and restart Home Assistant. It works with both old and new firmware. The old quirk does not recognise 1.1.0, and the `0xFC00` controls would stop working.
+2. Run `idf.py -p COM[X] flash`, **without** `erase-flash`. The pairing and the sensor settings stay.
+3. In Home Assistant, open the device and choose **Reconfigure**. ZHA then finds the update cluster and adds a firmware entity.
+
+### Setting up Home Assistant
+
+Do this once, after building version 1.1.0 or later. Run `python tools/make_ota.py` in the ESP-IDF environment and copy the two files from `build/ota` to `/config/zha_ota`. Then add this to `configuration.yaml` and restart Home Assistant:
+
+```yaml
+zha:
+  custom_quirks_path: '/config/custom_zha_quirks'
+  zigpy_config:
+    ota:
+      extra_providers:
+        - type: zigpy_local
+          index_file: /config/zha_ota/index.json
+```
+
+ZHA does not start if `index.json` is missing.
+
+### Installing an update
+
+1. Raise `PROJECT_VER` in `CMakeLists.txt` and run `idf.py build`.
+2. Run `python tools/make_ota.py --notes "What changed"`. It checks the signature and writes the update file and `index.json` to `build/ota`.
+3. Copy both files to `/config/zha_ota`. ZHA reads the index at most once a day, so restart Home Assistant to see the update right away. The device asks for updates when it joins the network and then once a day; ZHA also asks all devices every four hours.
+4. Press **Install** on the device's firmware entity. Zigbee is slow, so the download takes a while. The sensor keeps measuring in the meantime.
+
+Home Assistant shows versions as hexadecimal numbers: `0x00010100` is 1.1.0.
+
+### What protects the device
+
+- **Signature:** an image that is damaged or signed with another key is refused, and Home Assistant shows the update as failed.
+- **Rollback:** new firmware has to join the network and publish measurements within 10 minutes. If it does not, or if it restarts before that, the previous version is restored.
+- **No downgrades:** only newer versions are accepted. Use USB to go back.
 
 ## Zigbee Configuration
 
@@ -126,6 +182,7 @@ The device operates as a Zigbee End Device (ZED) with the following clusters:
 - Temperature Measurement Cluster
 - Humidity Measurement Cluster
 - CO₂ Control Cluster (0xFC00) with `AUTO_CALIBRATE` attribute
+- OTA Upgrade Cluster (client), for firmware updates
 
 Device specifications:
 - Profile ID: Home Automation (0x0104)
@@ -179,7 +236,11 @@ The SCD30 sensor is configured with:
 │       ├── i2c_handler/         # I2C communication component
 │       ├── scd30_driver/        # SCD30 sensor driver component
 │       ├── troubleshooting/     # Diagnostic and debugging utilities
-│       └── zigbee_handler/      # Zigbee communication component
+│       ├── zigbee_handler/      # Zigbee communication component
+│       └── zigbee_ota/          # Firmware updates over Zigbee
+├── homeassistant/              # ZHA quirk
+├── tests/                      # Tests that run on the PC
+├── tools/                      # Update packaging and public signing key
 ├── CMakeLists.txt              # CMake build configuration
 ├── dependencies.lock           # ESP-IDF component dependencies
 ├── partitions.csv              # Flash partition table
@@ -255,84 +316,7 @@ zha:
     └── custom_co2_sensor.py
 ```
 
-```python
-from zigpy.profiles import zha
-from zigpy.quirks import CustomCluster, CustomDevice
-from zigpy.zcl.clusters.general import Basic, Identify
-from zigpy.zcl.clusters.measurement import (
-    CarbonDioxideConcentration,
-    RelativeHumidity,
-    TemperatureMeasurement,
-)
-from zigpy.zcl.clusters.homeautomation import Diagnostic
-import zigpy.types as t
-from zhaquirks.const import (
-    DEVICE_TYPE,
-    ENDPOINTS,
-    INPUT_CLUSTERS,
-    MODELS_INFO,
-    OUTPUT_CLUSTERS,
-    PROFILE_ID,
-)
-
-
-class CO2ControlCluster(CustomCluster, Diagnostic):
-    """SCD30 control cluster exposed by the ESP32 firmware."""
-
-    cluster_id = 0xFC00
-    name = "CO2 Control"
-    ep_attribute = "co2_control"
-
-    attributes = {
-        0x0000: ("auto_calibrate", t.Bool),
-        0x0001: ("temp_offset_x100", t.int16s),
-        0x0002: ("pressure_comp_mbar", t.uint16_t),
-        0x0003: ("altitude_comp_m", t.uint16_t),
-        0x0004: ("force_recalibration_ppm", t.uint16_t),
-    }
-
-    server_commands = {}
-    client_commands = {}
-
-
-class ESP32CO2Device(CustomDevice):
-    signature = {
-        MODELS_INFO: [("ESPRESSIF", "esp32c6")],
-        ENDPOINTS: {
-            12: {
-                PROFILE_ID: zha.PROFILE_ID,
-                DEVICE_TYPE: 0xFFF2,
-                INPUT_CLUSTERS: [
-                    Basic.cluster_id,
-                    Identify.cluster_id,
-                    CarbonDioxideConcentration.cluster_id,
-                    TemperatureMeasurement.cluster_id,
-                    RelativeHumidity.cluster_id,
-                    0xFC00,
-                ],
-                OUTPUT_CLUSTERS: [],
-            },
-        },
-    }
-
-    replacement = {
-        ENDPOINTS: {
-            12: {
-                PROFILE_ID: zha.PROFILE_ID,
-                DEVICE_TYPE: 0xFFF2,
-                INPUT_CLUSTERS: [
-                    Basic,
-                    Identify,
-                    CarbonDioxideConcentration,
-                    TemperatureMeasurement,
-                    RelativeHumidity,
-                    CO2ControlCluster,
-                ],
-                OUTPUT_CLUSTERS: [],
-            },
-        },
-    }
-```
+Copy [`homeassistant/custom_co2_sensor.py`](homeassistant/custom_co2_sensor.py) to that folder.
 
 Restart Home Assistant after adding the quirk. If the device was already paired before the quirk existed, re-interview it or re-pair it so ZHA picks up the custom cluster mapping.
 

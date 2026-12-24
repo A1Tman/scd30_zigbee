@@ -1,6 +1,12 @@
 # Name,      Type, SubType, Offset,   Size,   Flags
-nvs,        data, nvs,      0x9000,  0x6000,
-phy_init,   data, phy,      0xf000,  0x1000,
-factory,    app,  factory,  0x10000, 900K,
-zb_storage, data, fat,      0xf1000, 16K,
-zb_fct,     data, fat,      0xf5000, 1K,
+# Two firmware slots, so an update is written next to the running version.
+# nvs, zb_storage and zb_fct keep the offsets they had before updates over
+# Zigbee were added: flashing this layout over v1.0.x keeps the pairing and the
+# sensor settings, as long as the flash is not erased first.
+nvs,        data, nvs,      0x9000,   0x6000,
+phy_init,   data, phy,      0xf000,   0x1000,
+otadata,    data, ota,      0x10000,  0x2000,
+zb_storage, data, fat,      0xf1000,  16K,
+zb_fct,     data, fat,      0xf5000,  1K,
+ota_0,      app,  ota_0,    0x100000, 0x180000,
+ota_1,      app,  ota_1,    0x280000, 0x180000,
