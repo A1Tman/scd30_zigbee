@@ -84,7 +84,7 @@ For complete ESP32-C6 GPIO information, see the [official documentation](https:/
 ## Software Dependencies
 
 **Required Framework:**
-- **ESP-IDF v5.5.3** (tested)
+- **ESP-IDF v5.5.7** (tested)
 - **ESP Zigbee SDK** (bundled with ESP-IDF)
 
 **Installation:**

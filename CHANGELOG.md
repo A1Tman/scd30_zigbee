@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.1 - 2026-12-24
+
+- Built with ESP-IDF v5.5.7 (was v5.5.3), which includes a newer compiler. No functional changes.
+
 ## v1.1.0 - 2026-12-24
 
 - Added firmware updates over Zigbee: the device is now an OTA upgrade client, and new versions can be installed from Home Assistant (ZHA).
